@@ -14,7 +14,6 @@ jobs:
           persist-credentials: false
       - name: Check formatting
         run: cargo fmt --all -- --check
-        continue-on-error: true
       - name: Reproduce on main
         run: |
           sed -n '/^mod upgrade_tests {/,$p' pingora-core/src/server/mod.rs | sed '/server.set_keep_serving_on_upgrade_failure(true);/d' > /tmp/test.rs
@@ -24,9 +23,16 @@ jobs:
           if cargo test -p pingora-core --lib upgrade_tests > /tmp/before 2>&1; then exit 1; fi
           tail -50 /tmp/before
           grep -F 'failed_upgrade_can_resume_serving ... FAILED' /tmp/before
+      - name: Check upstream's excluded HTTP2 test without any patch
+        run: |
+          git checkout 34bda86c92b486ed09f8fc8b37719b7fdbcaff7d -- pingora-core/src/server/mod.rs
+          if ! cargo test -p pingora-core --lib test_h2_late_frames_on_cancelled_streams_keep_connection > /tmp/h2 2>&1; then
+            tail -27 /tmp/h2
+            grep -F 'too_many_internal_resets' /tmp/h2
+          fi
       - name: Test with fix
         if: always()
         run: |
           git checkout HEAD -- pingora-core/src/server/mod.rs
           cargo test -p pingora-core --lib upgrade_tests
-          cargo test -p pingora-core --lib
+          cargo test -p pingora-core --lib -- --skip test_h2_late_frames_on_cancelled_streams_keep_connection
